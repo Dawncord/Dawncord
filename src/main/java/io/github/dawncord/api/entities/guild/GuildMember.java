@@ -10,11 +10,13 @@ import io.github.dawncord.api.action.GuildMemberModifyAction;
 import io.github.dawncord.api.entities.User;
 import io.github.dawncord.api.entities.guild.role.GuildRole;
 import io.github.dawncord.api.entities.image.Avatar;
+import io.github.dawncord.api.entities.image.AvatarDecorationData;
 import io.github.dawncord.api.event.ModifyEvent;
 import io.github.dawncord.api.types.GuildMemberFlag;
 import io.github.dawncord.api.types.PermissionType;
 import io.github.dawncord.api.utils.ActionExecutor;
 import io.github.dawncord.api.utils.EnumUtils;
+import io.github.dawncord.api.utils.LazyLoader;
 import io.github.dawncord.api.utils.TimeUtils;
 
 import java.time.ZonedDateTime;
@@ -31,8 +33,12 @@ import java.util.function.Consumer;
 public class GuildMember {
     private final JsonNode member;
     private final Guild guild;
+    private final LazyLoader loader;
+    private String banner;
+    private AvatarDecorationData avatarDecorationData;
+    private ZonedDateTime premiumSince;
+    private ZonedDateTime communicationDisabledUntil;
     private Boolean isPending;
-    private Boolean isBoosting;
     private Boolean isMuted;
     private Boolean isDeafened;
 
@@ -45,6 +51,7 @@ public class GuildMember {
     public GuildMember(JsonNode member, Guild guild) {
         this.member = member;
         this.guild = guild;
+        this.loader = new LazyLoader(member);
     }
 
     public User getUser() {
@@ -63,12 +70,52 @@ public class GuildMember {
                 : new Avatar(getUser().getId(), member.get("user").get("avatar").asText());
     }
 
+    /**
+     * Returns the banner for this guild profile, without falling back to the user's global banner.
+     *
+     * @return the guild banner hash, or {@code null} if absent
+     */
+    public String getBanner() {
+        banner = loader.loadString(banner, "banner");
+        return banner;
+    }
+
+    /**
+     * Returns the avatar decoration for this guild profile.
+     *
+     * @return the guild-specific decoration data, or {@code null} if absent
+     */
+    public AvatarDecorationData getAvatarDecorationData() {
+        avatarDecorationData = loader.loadIfExists(avatarDecorationData, "avatar_decoration_data", AvatarDecorationData::new);
+        return avatarDecorationData;
+    }
+
     public List<GuildMemberFlag> getFlags() {
         return EnumUtils.getEnumListFromLong(member, "flags", GuildMemberFlag.class);
     }
 
     public ZonedDateTime getTimeJoined() {
         return TimeUtils.getZonedDateTime(member, "joined_at");
+    }
+
+    /**
+     * Returns when this member started boosting the guild.
+     *
+     * @return the start of the boost, or {@code null} if no boost is reported
+     */
+    public ZonedDateTime getPremiumSince() {
+        premiumSince = loader.loadZonedDateTime(premiumSince, "premium_since");
+        return premiumSince;
+    }
+
+    /**
+     * Returns the timeout end reported by Discord. A past time indicates an expired timeout.
+     *
+     * @return the end of the timeout, or {@code null} if absent
+     */
+    public ZonedDateTime getCommunicationDisabledUntil() {
+        communicationDisabledUntil = loader.loadZonedDateTime(communicationDisabledUntil, "communication_disabled_until");
+        return communicationDisabledUntil;
     }
 
     public Set<PermissionType> getPermissions() {
@@ -123,11 +170,13 @@ public class GuildMember {
         return getUser().getId().equals(guild.getOwner().getId());
     }
 
+    /**
+     * Checks whether this member is boosting the guild.
+     *
+     * @return {@code true} if Discord supplied a boost start time
+     */
     public boolean isBoosting() {
-        if (member.has("premium_since")) {
-            isBoosting = !member.hasNonNull("premium_since");
-        }
-        return isBoosting != null && isBoosting;
+        return getPremiumSince() != null;
     }
 
     public boolean isMuted() {
